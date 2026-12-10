@@ -121,8 +121,11 @@ async function startHandPose(videoOrImage, options = {}, callback = null) {
 
   const requestedFlip = options.flipped ?? options.flipHorizontal ?? Boolean(videoOrImage?.flipped);
 
-  // Extract wrapper-only options and pass flipped directly to ml5 so ml5 mirrors
-  // keypoints, handedness, and 3D points accurately in the input's native coordinate space.
+  // p5's createCapture(VIDEO, { flipped: true }) already makes ml5@1.4+ return flipped
+  // coordinates, so only pass flipped: true to ml5 when the input itself is NOT flipped.
+  const inputWillBeFlipped = videoOrImage ? Boolean(videoOrImage.flipped) : requestedFlip;
+  const ml5Flip = requestedFlip && !inputWillBeFlipped;
+
   const {
     flipped: _f,
     flipHorizontal: _fh,
@@ -132,7 +135,7 @@ async function startHandPose(videoOrImage, options = {}, callback = null) {
     ...ml5Options
   } = options;
 
-  handPose = await ml5.handPose({ ...ml5Options, flipped: requestedFlip }, () => {
+  handPose = await ml5.handPose(ml5Flip ? { ...ml5Options, flipped: true } : ml5Options, () => {
     console.log("🖐️ HandPose model loaded!");
   });
 
