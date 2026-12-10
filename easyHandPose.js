@@ -1,4 +1,5 @@
 // Run startHandPose() in setup() to load the model and start detection.
+// Works with plain createCapture(), easyCapture() (auto-mapped to canvas space), or no video.
 
 const initialValues = { x: -10000, y: -10000 };
 const initialValues3D = { x: 0, y: 0, z: 0 };
@@ -66,7 +67,7 @@ let handConnections = defaultHandConnections.map((pair) => [...pair]);
 let _handImageInput = false;
 let _handInput;
 let _handPoseVideo;
-let _handFlipped = false;
+let _handMapPoint = null;
 let _handCallback = null;
 
 // Sync simple global variables (indexTipX, leftIndexTipX, rightIndexTipX, etc.) onto window/globalThis
@@ -108,20 +109,30 @@ async function startHandPose(videoOrImage, options = {}, callback = null) {
     videoOrImage = null;
   }
 
+  // Automatically map keypoints into canvas space if the video comes from easyCapture()
+  // (or if the caller passed a custom options.mapPoint function).
+  _handMapPoint =
+    typeof options.mapPoint === "function"
+      ? options.mapPoint
+      : typeof videoOrImage?.mapPoint === "function"
+        ? videoOrImage.mapPoint
+        : null;
   _handCallback = callback || options.onResults || null;
 
   const requestedFlip = options.flipped ?? options.flipHorizontal ?? Boolean(videoOrImage?.flipped);
 
-  // Strip flipped and wrapper-only flags before passing to ml5 so coordinates are never double-flipped
+  // Extract wrapper-only options and pass flipped directly to ml5 so ml5 mirrors
+  // keypoints, handedness, and 3D points accurately in the input's native coordinate space.
   const {
     flipped: _f,
     flipHorizontal: _fh,
+    mapPoint: _mp,
     onReady,
     onResults: _or,
     ...ml5Options
   } = options;
 
-  handPose = await ml5.handPose(ml5Options, () => {
+  handPose = await ml5.handPose({ ...ml5Options, flipped: requestedFlip }, () => {
     console.log("🖐️ HandPose model loaded!");
   });
 
@@ -147,10 +158,6 @@ async function startHandPose(videoOrImage, options = {}, callback = null) {
     _handImageInput = !_handInput.elt || _handInput.elt.nodeName !== "VIDEO";
   }
 
-  // ml5@1.4+ already flips coordinates when p5's video.flipped is true,
-  // so only flip manually when flipped was requested on an unflipped input
-  _handFlipped = requestedFlip && !_handInput?.flipped;
-
   // Start detecting hands in either a static image or live video
   if (_handImageInput) {
     handPose.detect(_handInput, gotHands);
@@ -162,9 +169,28 @@ async function startHandPose(videoOrImage, options = {}, callback = null) {
   return handPose;
 }
 
+function mapHandPoints(normalizedHand, mapPointFn) {
+  const mappedKeypoints = normalizedHand.keypoints.map((kp) => mapPointFn(kp));
+  const mapped = {
+    ...normalizedHand,
+    keypoints: mappedKeypoints,
+    box: computeHandBox(mappedKeypoints),
+  };
+
+  for (let i = 0; i < handPartNames.length; i++) {
+    const part = handPartNames[i];
+    mapped[part] = { ...mappedKeypoints[i] };
+  }
+
+  return mapped;
+}
+
 function gotHands(results) {
   const safeResults = Array.isArray(results) ? results : [];
-  hands = safeResults.map((raw) => normalizeHand(_handFlipped ? flipHandHorizontally(raw) : raw));
+  hands = safeResults.map((raw) => {
+    const normalized = normalizeHand(raw);
+    return _handMapPoint ? mapHandPoints(normalized, _handMapPoint) : normalized;
+  });
 
   if (hands.length > 0) {
     populateHand(hand, hands[0]);
@@ -196,54 +222,6 @@ function gotHands(results) {
   keypoints3D = hand.keypoints3D;
   syncSimpleHandVariables();
   _handCallback?.(hands);
-}
-
-function flipHandPointHorizontally(point) {
-  const w = typeof width === "number" && width > 0 ? width : 640;
-  return { ...point, x: w - point.x };
-}
-
-function flipHandPoint3DHorizontally(point) {
-  return { ...point, x: -point.x };
-}
-
-function flipHandedness(handedness) {
-  if (handedness === "Left") return "Right";
-  if (handedness === "Right") return "Left";
-  return handedness;
-}
-
-function flipHandHorizontally(rawHand) {
-  const flippedHand = { ...rawHand };
-
-  if (rawHand.handedness) {
-    flippedHand.handedness = flipHandedness(rawHand.handedness);
-  }
-
-  if (Array.isArray(rawHand.keypoints)) {
-    flippedHand.keypoints = rawHand.keypoints.map(flipHandPointHorizontally);
-  }
-
-  if (Array.isArray(rawHand.keypoints3D)) {
-    flippedHand.keypoints3D = rawHand.keypoints3D.map(flipHandPoint3DHorizontally);
-  }
-
-  for (const part of handPartNames) {
-    if (typeof rawHand[part]?.x === "number") {
-      flippedHand[part] = flipHandPointHorizontally(rawHand[part]);
-    }
-  }
-
-  if (rawHand.box) {
-    const w = typeof width === "number" && width > 0 ? width : 640;
-    flippedHand.box = {
-      ...rawHand.box,
-      xMin: w - rawHand.box.xMax,
-      xMax: w - rawHand.box.xMin,
-    };
-  }
-
-  return flippedHand;
 }
 
 function computeHandBox(points) {
