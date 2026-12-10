@@ -2,6 +2,8 @@
 
 [try the demo](https://lab.amcc.io/easyHandPose)
 
+[try in the p5.js editor](https://editor.p5js.org/amcc/sketches/xLZtS0QQM)
+
 easyHandPose allows you to easily use [ML5JS handPose](https://docs.ml5js.org/#/reference/handpose) without worrying about the more advanced coding techniques and complexity. You can just have fun - then learn that stuff later. It can be used in 2 ways:
 
 1. For the beginner you can use this just like detecting the mouse. In p5js you can use the mouse to control things by using the p5js system variables: `mouseX` and `mouseY`. With easyHandPose you use the same camelCase style for any fingertip or wrist, either for whichever hand is visible (`indexTipX`, `indexTipY`) or for a specific hand (`leftIndexTipX`, `rightIndexTipY`). See the full list of options below.
