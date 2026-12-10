@@ -121,11 +121,9 @@ async function startHandPose(videoOrImage, options = {}, callback = null) {
 
   const requestedFlip = options.flipped ?? options.flipHorizontal ?? Boolean(videoOrImage?.flipped);
 
-  // p5's createCapture(VIDEO, { flipped: true }) already makes ml5@1.4+ return flipped
-  // coordinates, so only pass flipped: true to ml5 when the input itself is NOT flipped.
-  const inputWillBeFlipped = videoOrImage ? Boolean(videoOrImage.flipped) : requestedFlip;
-  const ml5Flip = requestedFlip && !inputWillBeFlipped;
-
+  // Always pass flipped directly to ml5 and feed ml5 the raw <video> element (_handInput.elt)
+  // rather than p5's wrapper. Otherwise ml5@1.4+ grabs p5's flipped video.canvas if draw() ran
+  // first, or falls back to the unflipped video.elt in async setup() — causing inconsistent flips.
   const {
     flipped: _f,
     flipHorizontal: _fh,
@@ -135,7 +133,7 @@ async function startHandPose(videoOrImage, options = {}, callback = null) {
     ...ml5Options
   } = options;
 
-  handPose = await ml5.handPose(ml5Flip ? { ...ml5Options, flipped: true } : ml5Options, () => {
+  handPose = await ml5.handPose({ ...ml5Options, flipped: requestedFlip }, () => {
     console.log("🖐️ HandPose model loaded!");
   });
 
@@ -161,11 +159,11 @@ async function startHandPose(videoOrImage, options = {}, callback = null) {
     _handImageInput = !_handInput.elt || _handInput.elt.nodeName !== "VIDEO";
   }
 
-  // Start detecting hands in either a static image or live video
+  // Start detecting hands in either a static image or the raw live <video> element
   if (_handImageInput) {
     handPose.detect(_handInput, gotHands);
   } else {
-    handPose.detectStart(_handInput, gotHands);
+    handPose.detectStart(_handInput.elt || _handInput, gotHands);
   }
 
   logHandPoseMessage();
